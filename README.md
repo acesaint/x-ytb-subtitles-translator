@@ -105,13 +105,13 @@ YouTube 的字幕接口是 `/api/timedtext?v=...&lang=...&fmt=json3`。看上去
 ## 开发与测试
 
 ```
-tests/run.js       73 项  纯函数（解析 / 合并 / 对齐 / 分块）
+tests/run.js       76 项  纯函数（解析 / 合并 / 对齐 / 分块 / 元数据）
 tests/hook.js      61 项  劫持集成（含真实样本回归）
 tests/view.js      65 项  渲染与同步（最小 DOM 桩）
 tests/mt.js       122 项  翻译层（协议解析 / 重试 / 缓存 / 并发）
 tests/settings.js 119 项  设置面板（字段一致性 / 类型夹取 / 导入导出）
                  ─────
-                 440 项
+                 443 项
 ```
 
 纯逻辑测试零依赖，`node tests/run.js` 直接跑：
