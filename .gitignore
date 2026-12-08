@@ -1,0 +1,9 @@
+node_modules/
+*.log
+
+# 真机驱动的临时产物
+live-report*.json
+step5-report.json
+shot-*.png
+
+.DS_Store

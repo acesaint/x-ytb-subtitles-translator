@@ -1,0 +1,175 @@
+{
+  "wireMagic": "pb3",
+  "pens": [ {
+  
+  } ],
+  "wsWinStyles": [ {
+  
+  } ],
+  "wpWinPositions": [ {
+  
+  } ],
+  "events": [ {
+    "tStartMs": 0,
+    "dDurationMs": 3292,
+    "segs": [ {
+      "utf8": "SPEAKER: If you only have 24 hours in a day,"
+    } ]
+  }, {
+    "tStartMs": 3292,
+    "dDurationMs": 4338,
+    "segs": [ {
+      "utf8": "your success is dependent upon\nhow you use the 24."
+    } ]
+  }, {
+    "tStartMs": 8267,
+    "dDurationMs": 690,
+    "segs": [ {
+      "utf8": "You got to hear me."
+    } ]
+  }, {
+    "tStartMs": 8957,
+    "dDurationMs": 3742,
+    "segs": [ {
+      "utf8": "People talk about Oprah Winfrey, \nyou know, Ted Turner, Warren Buffett."
+    } ]
+  }, {
+    "tStartMs": 12699,
+    "dDurationMs": 2304,
+    "segs": [ {
+      "utf8": "Listen to me. \nI don't care how much money you make."
+    } ]
+  }, {
+    "tStartMs": 15003,
+    "dDurationMs": 2083,
+    "segs": [ {
+      "utf8": "You only get 24 hours in a day"
+    } ]
+  }, {
+    "tStartMs": 17086,
+    "dDurationMs": 3033,
+    "segs": [ {
+      "utf8": "and the difference between \nOprah and the person that's broke"
+    } ]
+  }, {
+    "tStartMs": 20119,
+    "dDurationMs": 4256,
+    "segs": [ {
+      "utf8": "is Oprah uses her 24 hours wisely."
+    } ]
+  }, {
+    "tStartMs": 24740,
+    "dDurationMs": 1549,
+    "segs": [ {
+      "utf8": "That's it. Listen to me."
+    } ]
+  }, {
+    "tStartMs": 26289,
+    "dDurationMs": 1601,
+    "segs": [ {
+      "utf8": "That's it. You get 24."
+    } ]
+  }, {
+    "tStartMs": 27890,
+    "dDurationMs": 2577,
+    "segs": [ {
+      "utf8": "I don't care you broke, \nyou grew up broke."
+    } ]
+  }, {
+    "tStartMs": 30467,
+    "dDurationMs": 1702,
+    "segs": [ {
+      "utf8": "I don't care if you grew up rich,"
+    } ]
+  }, {
+    "tStartMs": 32169,
+    "dDurationMs": 2538,
+    "segs": [ {
+      "utf8": "I don't care you're in college, \nyou're not in college."
+    } ]
+  }, {
+    "tStartMs": 34707,
+    "dDurationMs": 3985,
+    "segs": [ {
+      "utf8": "You only get 24 hours and I blew up literally."
+    } ]
+  }, {
+    "tStartMs": 38692,
+    "dDurationMs": 2439,
+    "segs": [ {
+      "utf8": "I went from being a high school dropout"
+    } ]
+  }, {
+    "tStartMs": 41131,
+    "dDurationMs": 2967,
+    "segs": [ {
+      "utf8": "to selling 6,000 books in less than six months."
+    } ]
+  }, {
+    "tStartMs": 44098,
+    "dDurationMs": 2790,
+    "segs": [ {
+      "utf8": "What happened in my 24 hours?"
+    } ]
+  }, {
+    "tStartMs": 46888,
+    "dDurationMs": 1987,
+    "segs": [ {
+      "utf8": "I was like, okay, here you got to get \na grip on your 24 hours"
+    } ]
+  }, {
+    "tStartMs": 48875,
+    "dDurationMs": 2400,
+    "segs": [ {
+      "utf8": "'cause you bought to be \nbroke for the rest of your life."
+    } ]
+  }, {
+    "tStartMs": 51275,
+    "dDurationMs": 1565,
+    "segs": [ {
+      "utf8": "And it just, all I need you to do for me."
+    } ]
+  }, {
+    "tStartMs": 52840,
+    "dDurationMs": 1822,
+    "segs": [ {
+      "utf8": "I can tell you all about your life."
+    } ]
+  }, {
+    "tStartMs": 54662,
+    "dDurationMs": 2451,
+    "segs": [ {
+      "utf8": "If you just write down \nyour 24-hour schedule for me,"
+    } ]
+  }, {
+    "tStartMs": 57113,
+    "dDurationMs": 953,
+    "segs": [ {
+      "utf8": "you let me look at it."
+    } ]
+  }, {
+    "tStartMs": 58066,
+    "dDurationMs": 1413,
+    "segs": [ {
+      "utf8": "I can tell you where you're gonna be \nin five years."
+    } ]
+  }, {
+    "tStartMs": 59479,
+    "dDurationMs": 1530,
+    "segs": [ {
+      "utf8": "I can tell you where you're gonna be \nin ten years."
+    } ]
+  }, {
+    "tStartMs": 61009,
+    "dDurationMs": 1160,
+    "segs": [ {
+      "utf8": "I can tell you where you gonna be\nin 20 years,"
+    } ]
+  }, {
+    "tStartMs": 62169,
+    "dDurationMs": 1590,
+    "segs": [ {
+      "utf8": "if you keep that schedule."
+    } ]
+  } ]
+}

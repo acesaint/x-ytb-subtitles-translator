@@ -1,0 +1,8 @@
+{
+  "events": [
+    { "tStartMs": 0, "dDurationMs": 1200, "wWinId": 1, "segs": [{ "utf8": "我们今天" }] },
+    { "tStartMs": 1000, "dDurationMs": 1000, "wWinId": 1, "segs": [{ "utf8": "开始吧" }] },
+    { "tStartMs": 3000, "dDurationMs": 1500, "wWinId": 1, "segs": [{ "utf8": "这是第二句" }] },
+    { "tStartMs": 5000, "dDurationMs": 0, "wWinId": 1, "segs": [{ "utf8": "结束" }] }
+  ]
+}

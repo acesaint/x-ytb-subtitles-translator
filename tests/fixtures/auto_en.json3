@@ -1,0 +1,14 @@
+{
+  "events": [
+    { "tStartMs": 0, "dDurationMs": 2000, "wWinId": 1, "segs": [{ "utf8": "Hey " }, { "utf8": "guys,", "tOffsetMs": 400 }] },
+    { "tStartMs": 1800, "dDurationMs": 1600, "wWinId": 1, "segs": [{ "utf8": "welcome " }, { "utf8": "back\n" }] },
+    { "tStartMs": 3400, "dDurationMs": 1200, "wWinId": 1, "segs": [{ "utf8": "[Music]" }] },
+    { "tStartMs": 4600, "dDurationMs": 900, "wWinId": 1, "aAppend": 1, "segs": [{ "utf8": "back" }] },
+    { "tStartMs": 4700, "dDurationMs": 2400, "wWinId": 1, "segs": [{ "utf8": "today we&amp;#39;re going to" }] },
+    { "tStartMs": 7000, "dDurationMs": 1500, "wWinId": 1, "segs": [{ "utf8": "build " }, { "utf8": "a " }, { "utf8": "" }] },
+    { "tStartMs": 9000, "dDurationMs": 0, "wWinId": 1, "segs": [{ "utf8": "" }] },
+    { "tStartMs": 9500, "dDurationMs": 800, "wWinId": 1, "segs": [{ "utf8": "  >>  " }] },
+    { "tStartMs": 10000, "dDurationMs": 1200, "wWinId": 1, "segs": [{ "utf8": "Okay." }] },
+    { "tStartMs": 11200, "dDurationMs": 1000, "wWinId": 1, "segs": [{ "utf8": "Let us begin." }] }
+  ]
+}
