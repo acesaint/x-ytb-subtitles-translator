@@ -186,6 +186,15 @@ eq('首页无 ID', C.pageVideoId('https://www.youtube.com/'), '');
 /* ---------- 10. 调试 API ---------- */
 section('10. 调试 API');
 ok('版本是语义化三段式', /^\d+\.\d+\.\d+$/.test(api.version), api.version);
+{
+  // 发版时最容易漏的一处：脚本头 @version 与运行时 VERSION 各改一次，漏一个就出现"装的是新的、报的是旧的"
+  const headVer = (SRC.match(/^\/\/\s*@version\s+(\S+)/m) || [])[1];
+  eq('脚本头 @version 与运行时 VERSION 一致', headVer, api.version);
+  const dl = (SRC.match(/^\/\/\s*@downloadURL\s+(\S+)/m) || [])[1] || '';
+  const up = (SRC.match(/^\/\/\s*@updateURL\s+(\S+)/m) || [])[1] || '';
+  ok('@downloadURL 指向 .user.js', /\/yt-sub\.user\.js$/.test(dl), dl);
+  eq('@updateURL 与 @downloadURL 同址', up, dl);
+}
 ok('dump 可序列化', typeof api.dump() === 'string' && api.dump().includes('"cues"'));
 ok('stats 是副本', api.stats() !== api.state.stats);
 ok('capture 初始为空', api.capture() === null);
