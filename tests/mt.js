@@ -162,6 +162,7 @@ console.log('1. 地址归一');
   eq('含空格与尾斜杠', C.normEndpoint(' http://127.0.0.1:1234/ '), 'http://127.0.0.1:1234/v1/chat/completions');
   eq('bilibili 端点', C.normEndpoint('https://index-translate.bilibili.com/v1'), 'https://index-translate.bilibili.com/v1/chat/completions');
   eq('多级前缀', C.normEndpoint('https://a.com/openai/v1'), 'https://a.com/openai/v1/chat/completions');
+  eq('带 query 不乱拼', C.normEndpoint('https://a.com/v1?x=1'), 'https://a.com/v1/chat/completions');
 }
 
 /* ---------------- 2. 编号解析 ---------------- */
@@ -245,8 +246,8 @@ console.log('5. 提示词构造');
 console.log('6. 缓存键与语言判定');
 {
   const { core: C } = mkBox();
-  eq('缓存键格式', C.cacheKeyOf('vid1', 'en', '简体中文', 'm1'), 'ysub:v1:vid1|en|简体中文|m1');
-  eq('缺字段用占位', C.cacheKeyOf('', '', '', ''), 'ysub:v1:-|-|-|-');
+  eq('缓存键格式', C.cacheKeyOf('vid1', 'en', '简体中文', 'm1', 'id'), 'ysub:v2:vid1|en|简体中文|m1|id');
+  eq('缺字段用占位', C.cacheKeyOf('', '', '', ''), 'ysub:v2:-|-|-|-|-');
   eq('zh 源等于中文目标', C.isTargetLang('zh-Hans'), true);
   eq('en 源不等于中文目标', C.isTargetLang('en'), false);
   eq('空源语言不判定', C.isTargetLang(''), false);
@@ -279,7 +280,7 @@ console.log('6. 缓存键与语言判定');
     eq('请求带 model', tp.calls[0].model, 'm1');
     ok('缓存已落盘', sb.box.localStorage._map.size === 1, 'keys=' + sb.box.localStorage._map.size);
     const ck = Array.from(sb.box.localStorage._map.keys())[0];
-    eq('缓存键含视频与语言', ck, 'ysub:v1:dQw4w9WgXcQ|en|简体中文|m1');
+    eq('缓存键含视频与语言', ck, 'ysub:v2:dQw4w9WgXcQ|en|简体中文|m1|id');
   }
 
   /* ---------------- 8. 重看不发请求 ---------------- */
@@ -530,6 +531,48 @@ console.log('6. 缓存键与语言判定');
     const sb2 = mkBox({ gmGet: (k, d) => (k === 'ysub.mt' ? saved['ysub.mt'] : d) });
     eq('启动时读回地址', sb2.api.mt.config().baseUrl, 'https://y.test/v1');
     eq('启动时读回模型', sb2.api.mt.config().model, 'gm-model');
+  }
+
+  /* ---------------- 21. 失败批次自动回填（不等手动重试） ---------------- */
+  console.log('21. 失败批次自动回填');
+  {
+    const sb = mkBox();
+    let n = 0;
+    const tp = mkTransport(() => {
+      n++;
+      return n === 1 ? { status: 429, text: 'slow down' } : null;
+    });
+    sb.api.mt.configure({ baseUrl: 'https://x.test/v1', model: 'm1', items: 6 });
+    sb.api.mt.setTransport(tp);
+    fire(sb, 'https://www.youtube.com/api/timedtext?v=dQw4w9WgXcQ&lang=en&fmt=json3', FIX59);
+    const s = await waitIdle(sb.api, 6000);
+    const cues = sb.api.cues();
+    eq('未熔断', s.stopped, false);
+    eq('失败句已回填并全部译出', cues.filter((c) => c.trans).length, cues.length);
+    ok('确实先失败过一次', s.fail >= 1, 'fail=' + s.fail);
+    ok('请求数只多一批', s.reqs <= Math.ceil(cues.length / 6) + 1, 'reqs=' + s.reqs);
+  }
+
+  /* ---------------- 22. 换视频时旧请求失败不误触发熔断 ---------------- */
+  console.log('22. 换视频 abort 不计入新熔断');
+  {
+    const sb = mkBox();
+    const pending = [];
+    sb.api.mt.configure({ baseUrl: 'https://x.test/v1', model: 'm1' });
+    sb.api.mt.setTransport(() => new Promise((res, rej) => pending.push(rej)));
+    fire(sb, 'https://www.youtube.com/api/timedtext?v=OLDV&lang=en&fmt=json3', FIX4);
+    await sleep(20);
+    ok('旧视频已发请求', pending.length >= 1, 'n=' + pending.length);
+
+    fire(sb, 'https://www.youtube.com/api/timedtext?v=NEWV&lang=en&fmt=json3', FIX4);
+    await sleep(10);
+    for (const rej of pending.slice()) {
+      rej(Object.assign(new Error('abort'), { kind: 'network' }));
+    }
+    await sleep(40);
+    const s = sb.api.mt.stats();
+    eq('新视频未被旧请求拉熔断', s.stopped, false);
+    eq('视频已切换', sb.api.state.videoId, 'NEWV');
   }
 
   /* ---------------- 汇总 ---------------- */

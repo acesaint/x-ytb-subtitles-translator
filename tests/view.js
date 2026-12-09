@@ -35,14 +35,15 @@ console.log('\n1. 注入与藏原生');
   ok('无播放器时不崩', api.view().errors === 0);
   ok('无播放器时未挂载', api.view().mounted === false);
 
-  const { player } = addPlayer(page);
+  const { player, video } = addPlayer(page);
   page.runFrames(1);
   const ov = page.doc.getElementById('ysub-overlay');
   ok('覆盖层已创建', !!ov);
   ok('覆盖层父节点是 #movie_player', ov && ov.parentElement === player);
   eq('宿主被设为定位上下文', player.style.position, 'relative');
   eq('初始不显示', ov.getAttribute('data-show'), '0');
-  eq('<html> 打上开关', page.doc.documentElement.getAttribute('data-ysub'), 'on');
+  // 没抓到字幕前不能藏原生 CC，否则解析失败时用户连 YouTube 字幕都没了
+  eq('无字幕时不藏原生', page.doc.documentElement.getAttribute('data-ysub'), null);
 
   const style = page.doc.getElementById('ysub-style');
   ok('样式表已注入', !!style);
@@ -58,6 +59,10 @@ console.log('\n1. 注入与藏原生');
   eq('原文行 dir=auto', orig.getAttribute('dir'), 'auto');
   eq('译文行 dir=auto', trans.getAttribute('dir'), 'auto');
   eq('译文行初始隐藏', trans.hasAttribute('hidden'), true);
+  api.state.cues = [{ st: 0, en: 5, text: 'A' }];
+  video.currentTime = 1;
+  api.render();
+  eq('拿到字幕后才接管原生', page.doc.documentElement.getAttribute('data-ysub'), 'on');
   ok('无字幕时不报错', api.view().errors === 0);
 }
 
@@ -221,8 +226,10 @@ console.log('\n8. 开关：关闭即还原原生字幕');
 {
   const page = makePage();
   const api = boot(page);
-  addPlayer(page);
-  page.runFrames(1);
+  const { video } = addPlayer(page);
+  api.state.cues = [{ st: 0, en: 5, text: 'A' }];
+  video.currentTime = 1;
+  api.render();
   api.setEnabled(false);
   eq('关闭后 <html> 开关移除', page.doc.documentElement.getAttribute('data-ysub'), null);
   eq('关闭后覆盖层隐藏', page.doc.getElementById('ysub-overlay').getAttribute('data-show'), '0');

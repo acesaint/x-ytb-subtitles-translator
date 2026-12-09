@@ -2,7 +2,7 @@
 // @name         YouTube 双语字幕（极简）
 // @name:en      Minimal YouTube Bilingual Subtitles
 // @namespace    https://github.com/acesaint/x-ytb-subtitles-translator
-// @version      1.0.0
+// @version      1.1.0
 // @description  给 YouTube 加双语字幕：劫持播放器自带的字幕请求，自绘双语字幕层，用你自己的 OpenAI 兼容大模型（本地或在线）批量翻译。无需 API Key 的公共端点也能用。
 // @author       acesaint
 // @license      MIT
@@ -25,13 +25,13 @@
 (function () {
   'use strict';
 
-  const VERSION = '1.0.0';
+  const VERSION = '1.1.0';
 
   const CFG = {
     autoEnableCC: true,
     merge: { maxChars: 160, minDur: 0.3 },
     batch: { items: 12, chars: 1200 },
-    render: { bottom: '2.5%', width: '88%', grace: 0.12, baseFont: 0.038, minFont: 12, maxFont: 30, controlGap: 6 },
+    render: { bottom: '2.5%', width: '88%', grace: 0.12, baseFont: 0.038, minFont: 12, maxFont: 48, controlGap: 6, bg: false },
     mt: {
       enabled: true,
       baseUrl: '',                 // 例：https://index-translate.bilibili.com/v1 或 http://127.0.0.1:11434
@@ -48,7 +48,7 @@
       cacheItems: 600,             // 单视频缓存条目上限
       cacheVideos: 30,             // 最多保留多少个视频的缓存
     },
-    debug: true,
+    debug: false,                  // 需要排查时在菜单/控制台执行 __YSUB__.config.debug = true
   };
 
   const SEL = {
@@ -98,6 +98,35 @@
     } catch (e) {
       return null;
     }
+  }
+
+  // srv1/srv3/xml 兜底：播放器偶尔不用 json3，缺了这条整条链路会静默失效
+  function parseTimedTextXml(text) {
+    const s = String(text == null ? '' : text);
+    if (s.indexOf('<text') < 0 || typeof DOMParser !== 'function') return null;
+    try {
+      const doc = new DOMParser().parseFromString(s, 'text/xml');
+      const nodes = doc.getElementsByTagName('text');
+      const out = [];
+      for (let i = 0; i < nodes.length; i++) {
+        const n = nodes[i];
+        const st = parseFloat(n.getAttribute('start'));
+        if (!Number.isFinite(st)) continue;
+        const du = parseFloat(n.getAttribute('dur'));
+        out.push({
+          tStartMs: Math.round(st * 1000),
+          dDurationMs: Math.round((Number.isFinite(du) ? du : 0) * 1000),
+          segs: [{ utf8: n.textContent || '' }],
+        });
+      }
+      return out.length ? out : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function parseAnyTimedText(text) {
+    return parseTimedText(text) || parseTimedTextXml(text);
   }
 
   function extractLabel(url) {
@@ -158,13 +187,22 @@
     for (const it of items) {
       const prev = out[out.length - 1];
       const duplicate = prev && it.text === prev.text;
+      // ASR 滚动轨：后一条是前一条的延长（"hello wor" → "hello world"），用长的替换，别拼出重复前缀
+      const extending = !!prev
+        && !duplicate
+        && it.st < prev.en + 0.25
+        && it.text.length > prev.text.length
+        && it.text.indexOf(prev.text) === 0;
       // 只合并"真实重叠"的事件（子片段时序交叠），相邻不重叠的保持独立，避免整句提前显示
       const joinable = !!prev
         && it.st < prev.en - 0.001
         && it.st >= prev.st
         && (prev.text.length + sep.length + it.text.length) <= o.maxChars
-        && !duplicate;
-      if (joinable) {
+        && !duplicate && !extending;
+      if (extending) {
+        prev.text = it.text;
+        prev.en = Math.max(prev.en, it.en);
+      } else if (joinable) {
         prev.text = (prev.text + sep + it.text).replace(/\s+/g, ' ').trim();
         prev.en = Math.max(prev.en, it.en);
       } else if (duplicate) {
@@ -252,6 +290,7 @@
   function normEndpoint(raw) {
     let s = String(raw == null ? '' : raw).trim().replace(/\s+/g, '');
     if (!s) return '';
+    s = s.replace(/[?#].*$/, '');                         // 粘贴带 query/hash 的地址会拼出畸形路径
     if (!/^https?:\/\//i.test(s)) s = 'http://' + s;      // 本地模型常只写 127.0.0.1:11434
     s = s.replace(/\/+$/, '');
     if (/\/chat\/completions$/i.test(s)) return s;
@@ -335,8 +374,9 @@
     return { kind: 'unknown', msg: '翻译请求失败' };
   }
 
-  function cacheKeyOf(vid, src, dst, model) {
-    return 'ysub:v1:' + [vid || '-', src || '-', dst || '-', model || '-'].join('|');
+  // 缓存键必须包含"会改变译文"的所有输入：换协议模式/改提示词后旧译文不能再用
+  function cacheKeyOf(vid, src, dst, model, mode) {
+    return 'ysub:v2:' + [vid || '-', src || '-', dst || '-', model || '-', mode || '-'].join('|');
   }
 
   function isTargetLang(lang) {
@@ -401,7 +441,6 @@
     lang: '',
     cues: [],
     capture: null,
-    ccTriedFor: '',
     refetching: '',
     selfUrls: new Set(),
     stats: { responses: 0, parsed: 0, rejected: 0, refetch: 0, refetchFail: 0, refetchSkipped: 0, tlangIgnored: 0, emptyBody: 0, ccClicks: 0 },
@@ -432,7 +471,7 @@
 
   function onTimedText(url, text, via) {
     state.stats.responses++;
-    const events = parseTimedText(text);
+    const events = parseAnyTimedText(text);
     if (!events) { state.stats.rejected++; return null; }
     const info = extractLabel(url);
     const cues = toCues(events, info.baseLang || info.lang);
@@ -492,7 +531,7 @@
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const txt = await res.text();
       if (!txt || !txt.trim()) throw new Error('empty body (no pot)');
-      const ev = parseTimedText(txt);
+      const ev = parseAnyTimedText(txt);
       if (!ev) throw new Error('bad payload');
       const info = extractLabel(u.toString());
       const cues = toCues(ev, info.baseLang);
@@ -520,7 +559,7 @@
 
   /* ---------------- 翻译层（Step 3） ---------------- */
 
-  const MT_PREFIX = 'ysub:v1:';
+  const MT_PREFIX = 'ysub:v2:';
 
   const STORAGE = {
     get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -541,15 +580,22 @@
     if (typeof GM_xmlhttpRequest === 'function') {
       return new Promise((resolve, reject) => {
         let done = false;
-        const fin = (fn, v) => { if (!done) { done = true; fn(v); } };
+        let req = null;
+        const fin = (fn, v) => {
+          if (done) return;
+          done = true;
+          if (req) mt.open.delete(req);
+          fn(v);
+        };
         try {
-          GM_xmlhttpRequest({
+          req = GM_xmlhttpRequest({
             method: 'POST', url, headers, data, timeout: ms,
             onload: (r) => fin(resolve, { status: r.status, text: r.responseText || '' }),
             onerror: () => fin(reject, Object.assign(new Error('network'), { kind: 'network' })),
             ontimeout: () => fin(reject, Object.assign(new Error('timeout'), { kind: 'timeout' })),
             onabort: () => fin(reject, Object.assign(new Error('abort'), { kind: 'network' })),
           });
+          if (req && typeof req.abort === 'function') mt.open.add(req);   // 换页时能主动掐断
         } catch (e) {
           fin(reject, Object.assign(new Error('gm-fail'), { kind: 'network' }));
         }
@@ -575,7 +621,15 @@
     running: false, startedAt: 0, finishedAt: 0,
     cache: null, cacheKey: '', dirty: 0,
     byText: null, inflight: new Set(),
+    tries: new Map(), open: new Set(), warmed: false, rounds: 0,
   };
+
+  function abortOpen() {
+    for (const req of mt.open) {
+      try { if (req && typeof req.abort === 'function') req.abort(); } catch (e) { /* ignore */ }
+    }
+    mt.open.clear();
+  }
 
   let queueGen = -1;
 
@@ -598,7 +652,7 @@
   }
 
   function loadCache() {
-    const key = cacheKeyOf(state.videoId, state.lang, CFG.mt.targetLang, CFG.mt.model);
+    const key = cacheKeyOf(state.videoId, state.lang, CFG.mt.targetLang, CFG.mt.model, CFG.mt.promptMode);
     mt.cacheKey = key;
     let map = null;
     const raw = STORAGE.get(key);
@@ -700,8 +754,10 @@
     const seen = new Set([cues[best].text]);
     let chars = (cues[best].text || '').length;
     const maxItems = Math.max(1, CFG.mt.items | 0);
+    // 首批只取 4 条：首句译文不必等一整批，冷启动能早 1–3 秒出双语
+    const cap = mt.warmed ? maxItems : Math.min(4, maxItems);
     const maxChars = Math.max(80, CFG.mt.chars | 0);
-    for (let j = best + 1; j < cues.length && list.length < maxItems; j++) {
+    for (let j = best + 1; j < cues.length && list.length < cap; j++) {
       if (!mt.pending.has(j)) continue;
       const cj = cues[j];
       if (!cj) continue;
@@ -720,7 +776,21 @@
       mt.inflight.add(t);
       texts.push(t);
     }
+    mt.warmed = true;
     return { list, texts };
+  }
+
+  // 失败的句子必须放回队列：否则一次超时/429 就让这几十秒永久没有译文，且界面上毫无提示
+  const MAX_TRIES = 3;
+  function requeue(items, gen) {
+    if (gen !== mt.gen) return;
+    for (const it of items) {
+      const n = (mt.tries.get(it.text) || 0) + 1;
+      mt.tries.set(it.text, n);
+      if (n > MAX_TRIES) continue;
+      const c = state.cues[it.i];
+      if (c && !c.trans) mt.pending.add(it.i);
+    }
   }
 
   function writeBack(i, trans, gen) {
@@ -729,6 +799,7 @@
     if (!c) return;
     const t = String(trans == null ? '' : trans).trim();
     if (!t) { mt.fail++; return; }
+    mt.tries.delete(c.text);
     const had = !!c.trans;
     c.trans = t;
     if (!had) mt.done++;                        // 已被同文本传播填过就不重复计数
@@ -767,7 +838,10 @@
     const c = CFG.mt;
     const tries = Math.max(0, c.retry | 0);
     const plain = c.promptMode === 'plain';
-    for (const it of items) {
+    // 12 条 × 3 次 × 20s 串行 = 十几分钟卡死队列；批量格式失败只补前 6 条
+    const list = items.slice(0, 6);
+    if (items.length > list.length) requeue(items.slice(list.length), gen);   // 超出的回填，别丢
+    for (const it of list) {
       if (gen !== mt.gen || mt.stopped) return;
       let ok = '';
       for (let k = 0; k <= tries && !ok; k++) {
@@ -811,17 +885,21 @@
     try {
       res = await TRANSPORT(normEndpoint(c.baseUrl), headersFor(c), JSON.stringify(body), c.timeout);
     } catch (e) {
+      if (gen !== mt.gen) return;                 // 换轨/换页时主动 abort，不能算进新一代的熔断
       mt.fail += items.length;
       mt.lastError = failOf(0, e);
+      requeue(items, gen);
       tripBreaker();
       return;
     }
+    if (gen !== mt.gen) return;
     if (!res || res.status < 200 || res.status >= 300) {
       const st = (res && res.status) || 0;
       mt.fail += items.length;
       mt.lastError = failOf(st, null);
       const apiMsg = res ? apiErrorOf(res.text) : '';
       if (apiMsg) mt.lastError.detail = apiMsg;
+      requeue(items, gen);
       tripBreaker();
       return;
     }
@@ -829,6 +907,7 @@
     if (!raw) {
       mt.fail += items.length;
       mt.lastError = { kind: 'empty', msg: '模型返回空内容' };
+      requeue(items, gen);
       tripBreaker();
       return;
     }
@@ -854,7 +933,11 @@
       const b = takeBatch();
       if (!b) return;
       try { await translateBatch(b.list, gen); }
-      catch (e) { mt.fail += b.list.length; log('mt batch error', e && e.message); }
+      catch (e) {
+        mt.fail += b.list.length;
+        log('mt batch error', e && e.message);
+        requeue(b.list.map((i) => ({ i, text: (state.cues[i] || {}).text || '' })), gen);
+      }
       finally { for (const t of b.texts) mt.inflight.delete(t); }
     }
   }
@@ -873,9 +956,16 @@
     try { await Promise.all(jobs); } finally {
       if (queueGen === gen) {
         mt.running = false;
-        mt.finishedAt = Date.now();
-        saveCache();
-        log('mt done', mtStats());
+        // 所有 worker 都退出后若还有残留（多路 inflight 竞态），再扫一轮，别留空洞
+        if (!mt.stopped && mt.pending.size && mt.rounds < 2) {
+          mt.rounds++;
+          queueGen = -1;
+          runQueue(true);
+        } else {
+          mt.finishedAt = Date.now();
+          saveCache();
+          log('mt done', mtStats());
+        }
       }
     }
   }
@@ -894,12 +984,16 @@
 
   function mtOnCapture() {
     mt.gen++;
+    abortOpen();
     mt.stopped = false;
     mt.autoRetried = false;
     mt.breakCount = 0;
     mt.lastError = null;
     mt.reqs = 0; mt.batches = 0; mt.done = 0; mt.fail = 0; mt.parseFail = 0; mt.hits = 0;
     mt.startedAt = 0; mt.finishedAt = 0;
+    mt.tries.clear();
+    mt.warmed = false;
+    mt.rounds = 0;
     loadCache();
     const hit = applyCache();
     const n = buildPending();
@@ -912,6 +1006,8 @@
     mt.stopped = false;
     mt.breakCount = 0;
     mt.lastError = null;
+    mt.tries.clear();
+    mt.rounds = 0;
     buildPending();
     if (mt.pending.size) runQueue(true);
     return mt.pending.size;
@@ -1382,6 +1478,30 @@
         body.appendChild(bar);
       }
     }
+    body.appendChild(mkEl('h4', '', '字幕样式'));
+    const styleRow = mkEl('div', 'yp-row');
+    styleRow.appendChild(mkEl('label', '', '显示模式'));
+    const modeSel = document.createElement('select');
+    for (const o of [['bilingual', '双语'], ['orig', '仅原文'], ['trans', '仅译文']]) {
+      const op = document.createElement('option');
+      op.value = o[0];
+      op.textContent = o[1];
+      modeSel.appendChild(op);
+    }
+    modeSel.value = view.mode;
+    modeSel.addEventListener('change', () => setMode(modeSel.value));
+    styleRow.appendChild(modeSel);
+    body.appendChild(styleRow);
+
+    const bgRow = mkEl('div', 'yp-row');
+    bgRow.appendChild(mkEl('label', '', '字幕背板'));
+    const bgBox = document.createElement('input');
+    bgBox.type = 'checkbox';
+    bgBox.checked = !!view.bg;
+    bgBox.addEventListener('change', () => setBg(bgBox.checked));
+    bgRow.appendChild(bgBox);
+    body.appendChild(bgRow);
+
     body.appendChild(mkEl('h4', '', '维护'));
     body.appendChild(buildMaint());
     root.appendChild(body);
@@ -1483,15 +1603,23 @@
     'text-shadow:0 0 2px rgba(0,0,0,.92),0 1px 3px rgba(0,0,0,.85),0 0 9px rgba(0,0,0,.6)}',
     '#ysub-orig{color:rgba(255,255,255,.82);font-size:1em;font-weight:500}',
     '#ysub-trans{color:#fff;font-size:1.22em;font-weight:600}',
+    // 双语模式下给译文行留位：译文逐条到达时不会把原文顶得上下跳
+    '#ysub-overlay[data-mode="bilingual"] #ysub-trans{min-height:1.3em}',
+    '#ysub-overlay[data-mode="bilingual"] #ysub-trans[hidden]{display:block;visibility:hidden}',
+    // 可选背板：亮场景下纯描边仍会糊，底板才是稳定可读的解
+    '#ysub-overlay[data-bg="1"] .ysub-line{background:rgba(8,8,10,.62);padding:.06em .38em;',
+    'border-radius:.22em;-webkit-box-decoration-break:clone;box-decoration-break:clone;text-shadow:none}',
     '#ysub-note{color:#ffd479;font-size:.76em;font-weight:600;text-shadow:0 1px 2px rgba(0,0,0,.9)}',
+    '#ysub-note[data-act="1"]{pointer-events:auto;cursor:pointer;text-decoration:underline}',
     '#ysub-orig[hidden],#ysub-trans[hidden],#ysub-note[hidden]{display:none}',
   ].join('');
 
   const view = {
     el: null, orig: null, trans: null, note: null,
-    host: null, video: null, ro: null, cuesRef: null, bottomNow: '',
+    host: null, video: null, ro: null, mo: null, cuesRef: null, bottomNow: '',
     idx: -1, raf: 0, running: false,
-    enabled: true, mode: 'bilingual', noteText: '',
+    enabled: true, mode: 'bilingual', noteText: '', bg: false,
+    dirtyBottom: true,
     frames: 0, paints: 0, remounts: 0, errors: 0,
   };
 
@@ -1529,12 +1657,18 @@
     const el = document.createElement('div');
     el.id = 'ysub-overlay';
     el.setAttribute('data-show', '0');
+    el.setAttribute('data-mode', view.mode);
+    el.setAttribute('data-bg', view.bg || CFG.render.bg ? '1' : '0');
     el.setAttribute('aria-hidden', 'true');
     el.style.bottom = CFG.render.bottom;
     el.style.width = CFG.render.width;
 
     const note = mkLine('ysub-note');
     note.setAttribute('hidden', '');
+    // 中断提示可点重试：错误文案要给用户一个出路，而不是内部 API 名
+    if (note.addEventListener) {
+      note.addEventListener('click', () => { if (note.getAttribute('data-act') === '1') mtRetry(); });
+    }
     const orig = mkLine('ysub-orig', 'ysub-line');
     const trans = mkLine('ysub-trans', 'ysub-line');
     trans.setAttribute('hidden', '');
@@ -1592,6 +1726,7 @@
     if (view.host !== host) {
       view.host = host;
       view.bottomNow = '';
+      view.dirtyBottom = true;
       measure();
       updateBottom();
       if (typeof ResizeObserver === 'function') {
@@ -1601,14 +1736,35 @@
           view.ro.observe(host);
         } catch (e) { view.errors++; }
       }
+      // 控制条显隐只改 class，用 MutationObserver 打脏标记，别每 6 帧强制一次样式计算
+      if (typeof MutationObserver === 'function') {
+        try {
+          if (view.mo) view.mo.disconnect();
+          view.mo = new MutationObserver(() => { view.dirtyBottom = true; });
+          view.mo.observe(host, { attributes: true, subtree: true, attributeFilter: ['class'] });
+        } catch (e) { view.mo = null; view.errors++; }
+      } else {
+        view.mo = null;
+      }
     }
     try {
       const cs = getComputedStyle(host);
       if (cs && cs.position === 'static') host.style.position = 'relative';
     } catch (e) { view.errors++; }
     ensureCSS();
-    try { document.documentElement.setAttribute('data-ysub', 'on'); } catch (e) { view.errors++; }
+    syncNativeHidden();
     return true;
+  }
+
+  // 只有真的拿到字幕才隐藏原生 CC；解析失败/空响应时把画面还给 YouTube
+  function syncNativeHidden() {
+    const on = view.enabled && state.cues.length > 0;
+    const root = document.documentElement;
+    if (on === (root.getAttribute('data-ysub') === 'on')) return;
+    try {
+      if (on) root.setAttribute('data-ysub', 'on');
+      else root.removeAttribute('data-ysub');
+    } catch (e) { view.errors++; }
   }
 
   function setLine(node, text) {
@@ -1642,6 +1798,7 @@
       a = orig;
       b = trans;
     }
+    if (view.el.getAttribute('data-mode') !== view.mode) view.el.setAttribute('data-mode', view.mode);
     setLine(view.orig, a);
     setLine(view.trans, b);
     view.paints++;
@@ -1651,12 +1808,19 @@
   function updateNote() {
     const cap = state.capture;
     let want = '';
+    let act = false;
     if (view.enabled) {
       if (cap && cap.degraded) want = '当前是 YouTube 机器译轨，建议在播放器里选原始语言字幕';
-      else if (mt.stopped && mt.lastError) want = '翻译已停止：' + mt.lastError.msg + '（__YSUB__.mt.retry() 可重试）';
+      else if (mt.stopped && mt.lastError) {
+        const e = mt.lastError;
+        want = '翻译中断：' + (e.msg || '') + (e.detail ? '（' + e.detail + '）' : '') + ' · 点击重试';
+        act = true;
+      }
     }
     if (want === view.noteText) return;
     view.noteText = want;
+    if (act) view.note.setAttribute('data-act', '1');
+    else view.note.removeAttribute('data-act');
     setLine(view.note, want);
   }
 
@@ -1671,10 +1835,14 @@
     } else if (view.el.parentElement !== view.host) {
       mount();
     }
+    syncNativeHidden();
     const host = view.host;
     const ad = !!(host && host.classList && host.classList.contains(SEL.adClass));
     if (ad) { paint(-1); return; }                  // 广告期不挡画面
-    if (view.frames % 6 === 0) updateBottom();      // 控制条显隐时抬高字幕，避免压进度条
+    if (view.mo ? view.dirtyBottom : view.frames % 6 === 0) {
+      view.dirtyBottom = false;
+      updateBottom();                               // 控制条显隐时抬高字幕，避免压进度条
+    }
     const v = view.video;
     if (!v) { paint(-1); return; }
     paint(syncIndex(state.cues, v.currentTime, CFG.render.grace));
@@ -1705,8 +1873,16 @@
     if (v === view.mode) return view.mode;
     view.mode = v;
     view.idx = -1;
+    saveViewState();
     tickOnce();
     return view.mode;
+  }
+
+  function setBg(on) {
+    view.bg = !!on;
+    if (view.el) view.el.setAttribute('data-bg', view.bg ? '1' : '0');
+    saveViewState();
+    return view.bg;
   }
 
   function setEnabled(on) {
@@ -1725,11 +1901,30 @@
   }
 
   function viewReset() {
+    if (view.mo) { try { view.mo.disconnect(); } catch (e) { /* ignore */ } view.mo = null; }
     view.idx = -1;
     view.cuesRef = null;
     view.bottomNow = '';
     view.video = null;
     view.noteText = '';
+  }
+
+  // 显示偏好要活过刷新：模式/背板以前全在内存里，一刷新就回默认
+  const STORE_VIEW = 'ysub.view';
+  function loadViewState() {
+    if (typeof GM_getValue !== 'function') return;
+    try {
+      const raw = GM_getValue(STORE_VIEW, '');
+      if (!raw) return;
+      const j = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      if (!j || typeof j !== 'object') return;
+      if (j.mode === 'orig' || j.mode === 'trans' || j.mode === 'bilingual') view.mode = j.mode;
+      if (typeof j.bg === 'boolean') view.bg = j.bg;
+    } catch (e) { /* 坏配置忽略 */ }
+  }
+  function saveViewState() {
+    if (typeof GM_setValue !== 'function') return;
+    try { GM_setValue(STORE_VIEW, JSON.stringify({ mode: view.mode, bg: view.bg })); } catch (e) { /* ignore */ }
   }
 
   /* ---------------- 抓取层 ---------------- */
@@ -1797,12 +1992,20 @@
     return true;
   }
 
+  // 判断成功与否只看"有没有抓到字幕"：点一次就永久放弃，会漏掉播放器还没就绪的那一下
+  const ccTry = { vid: '', n: 0, at: 0 };
   function ensureCC() {
+    if (!CFG.autoEnableCC) return;
     const vid = pageVideoId();
-    if (!vid || state.ccTriedFor === vid) return;
+    if (!vid) return;
+    if (state.capture && state.capture.videoId === vid && state.cues.length) return;
+    if (ccTry.vid !== vid) { ccTry.vid = vid; ccTry.n = 0; ccTry.at = 0; }
+    if (ccTry.n >= 6 || Date.now() - ccTry.at < 2000) return;
     const btn = document.querySelector(SEL.cc);
     if (!btn) return;
-    state.ccTriedFor = vid;
+    if (btn.getAttribute('aria-pressed') === 'true') return;
+    ccTry.n++;
+    ccTry.at = Date.now();
     enableCC();
   }
 
@@ -1815,10 +2018,10 @@
     state.capture = null;
     state.cues = [];
     state.lang = '';
-    state.ccTriedFor = '';
     state.refetching = '';
     // 翻译层：换代并清空，旧队列的写回会因 gen 不符被丢弃
     mt.gen++;
+    abortOpen();                                   // 旧视频的在途请求立刻掐断，不占端点也不等超时
     mt.pending.clear();
     mt.inflight.clear();
     mt.cache = null;
@@ -1829,6 +2032,9 @@
     mt.breakCount = 0;
     mt.lastError = null;
     mt.running = false;
+    mt.tries.clear();
+    mt.warmed = false;
+    mt.rounds = 0;
     viewReset();
     log('nav reset', vid || '(no id)');
   }
@@ -1836,16 +2042,29 @@
   function boot() {
     // 菜单先注册：解析失败/播放器不存在时也要有入口
     try {
-      if (typeof GM_registerMenuCommand === 'function') GM_registerMenuCommand('YSUB 设置', openSettings);
+      if (typeof GM_registerMenuCommand === 'function') {
+        GM_registerMenuCommand('YSUB 设置', openSettings);
+        GM_registerMenuCommand('YSUB 切换字幕模式（双语/原文/译文）', () => {
+          const order = ['bilingual', 'orig', 'trans'];
+          setMode(order[(order.indexOf(view.mode) + 1) % order.length]);
+          log('mode →', view.mode);
+        });
+        GM_registerMenuCommand('YSUB 字幕背景板 开/关', () => setBg(!view.bg));
+      }
     } catch (e) { log('menu register failed', e); }
     state.href = location.href;
     state.videoId = pageVideoId();
     mtLoadStored();
     loadTopConfig();
+    loadViewState();
     installHook();
     document.addEventListener('yt-navigate-finish', onNavigate, true);
     document.addEventListener('yt-navigate-start', onNavigate, true);
     window.addEventListener('yt-page-data-updated', onNavigate, true);
+    // 关标签页时把最后不足 24 条的译文补存，别让尾巴蒸发
+    window.addEventListener('pagehide', () => {
+      if (mt.dirty) saveCache();
+    });
 
     // 渲染层：先挂载再起 rAF（document-start 时播放器还不存在，挂载会自然失败并在后续帧重试）
     mount();
@@ -1863,7 +2082,7 @@
   /* ---------------- 调试 API ---------------- */
 
   const core = {
-    decodeEntities, parseTimedText, extractLabel, isCJK,
+    decodeEntities, parseTimedText, parseTimedTextXml, parseAnyTimedText, extractLabel, isCJK,
     normalizeEvents, mergeCues, dedupeStarts, fixTiming, toCues, chunkCues, syncIndex, pageVideoId,
     normEndpoint, parseNumbered, parsePlain, extractContent, apiErrorOf, failOf,
     cacheKeyOf, isTargetLang, buildBody, buildPlainBody, endpointInfo,
@@ -1894,6 +2113,7 @@
     view: () => ({
       enabled: view.enabled,
       mode: view.mode,
+      bg: view.bg,
       idx: view.idx,
       mounted: !!(view.el && view.el.isConnected),
       host: view.host ? (view.host.id || view.host.className || 'player') : '',
@@ -1922,6 +2142,7 @@
       loadCache,
     },
     setMode,
+    setBg,
     setEnabled,
     toggle: () => setEnabled(!view.enabled),
     openSettings,

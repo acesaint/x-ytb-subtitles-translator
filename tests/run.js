@@ -138,6 +138,11 @@ eq('重复文本不重复拼接', dup.length, 1);
 eq('重复文本取较晚终点', dup[0].en, 1.5);
 eq('重复文本内容不变', dup[0].text, 'Same');
 
+const grow = C.mergeCues([{ st: 0, en: 2, text: 'hello wor' }, { st: 1, en: 3, text: 'hello world' }], {});
+eq('ASR 滚动轨合并为 1 条', grow.length, 1);
+eq('滚动轨取延长后的文本', grow[0].text, 'hello world');
+eq('滚动轨终点取较晚者', grow[0].en, 3);
+
 const dupStart = C.dedupeStarts([{ st: 1, en: 2, text: '短' }, { st: 1, en: 2.5, text: '更长的一句' }]);
 eq('同起点只留一条', dupStart.length, 1);
 eq('同起点留更长的文本', dupStart[0].text, '更长的一句');
